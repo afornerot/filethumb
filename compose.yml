@@ -1,0 +1,9 @@
+services:
+  filethumb:
+    container_name: filethumb
+    restart: unless-stopped  
+    image: registry.terium.org/nine/nineapache:8.5
+    ports:
+      - "8012:80"
+    volumes:
+      - .:/app/public
