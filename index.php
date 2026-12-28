@@ -13,55 +13,6 @@ $thumbDirectory = 'thumb';
 $thumbWidth = 200;
 
 /**
- * Scanne un répertoire de manière récursive, crée une arborescence miroir
- * et génère des miniatures pour les images trouvées.
- *
- * @param string $sourceDir Le répertoire source à scanner.
- * @param string $thumbDir  Le répertoire de destination pour les miniatures.
- * @param int    $thumbWidth La largeur des miniatures à générer.
- */
-function createThumbnails(string $sourceDir, string $thumbDir, int $thumbWidth): void
-{
-    // Ouvre le répertoire source.
-    $dir = opendir($sourceDir);
-    if (!$dir) {
-        // echo "Erreur: Impossible d'ouvrir le répertoire $sourceDir";
-        return;
-    }
-
-    // Crée le répertoire de destination s'il n'existe pas.
-    if (!is_dir($thumbDir)) {
-        mkdir($thumbDir, 0755, true);
-    }
-
-    // Parcourt le contenu du répertoire.
-    while (false !== ($file = readdir($dir))) {
-        if (($file != '.') && ($file != '..')) {
-            $sourcePath = $sourceDir . '/' . $file;
-            $thumbPath = $thumbDir . '/' . $file;
-
-            // Si l'élément est un répertoire, on appelle la fonction récursivement.
-            if (is_dir($sourcePath)) {
-                createThumbnails($sourcePath, $thumbPath, $thumbWidth);
-            } else {
-                // Récupère les informations sur le fichier.
-                $pathinfo = pathinfo($sourcePath);
-                $extension = strtolower($pathinfo['extension']);
-
-                // Vérifie si le fichier est une image supportée.
-                if (in_array($extension, ['jpg', 'jpeg', 'png', 'gif'])) {
-                    // Crée la miniature.
-                    make_thumb($sourcePath, $thumbPath, $thumbWidth);
-                }
-            }
-        }
-    }
-
-    // Ferme le répertoire.
-    closedir($dir);
-}
-
-/**
  * Crée une miniature à partir d'une image source.
  *
  * @param string $src           Le chemin vers l'image source.
@@ -131,17 +82,104 @@ function make_thumb(string $src, string $dest, int $desired_width): void
     // Libère la mémoire.
     imagedestroy($source_image);
     imagedestroy($virtual_image);
+}
 
-    // echo "Miniature créée pour : $dest <br>";
+/**
+ * Génère les miniatures du répertoire courant uniquement (à la demande).
+ * Les sous-dossiers sont traités plus tard, quand on y entre.
+ */
+function createThumbnailsForDir(string $sourceDir, string $thumbDir, int $thumbWidth): void
+{
+    $dir = opendir($sourceDir);
+    if (!$dir) {
+        return;
+    }
+    if (!is_dir($thumbDir)) {
+        mkdir($thumbDir, 0755, true);
+    }
+    while (false !== ($file = readdir($dir))) {
+        if ($file === '.' || $file === '..') {
+            continue;
+        }
+        $sourcePath = $sourceDir . '/' . $file;
+        if (is_dir($sourcePath)) {
+            continue;
+        }
+        $extension = strtolower(pathinfo($sourcePath, PATHINFO_EXTENSION));
+        if (in_array($extension, ['jpg', 'jpeg', 'png', 'gif'])) {
+            make_thumb($sourcePath, $thumbDir . '/' . $file, $thumbWidth);
+        }
+    }
+    closedir($dir);
+}
+
+/**
+ * Cherche la première image d'un dossier (récursivement) pour servir de
+ * couverture. Renvoie son chemin relatif au dossier source ou null.
+ */
+function findFirstImage(string $dir, string $prefix = ''): ?string
+{
+    $items = @scandir($dir);
+    if ($items === false) {
+        return null;
+    }
+    sort($items, SORT_NATURAL | SORT_FLAG_CASE);
+    foreach ($items as $item) {
+        if ($item === '.' || $item === '..') {
+            continue;
+        }
+        $path = $dir . '/' . $item;
+        $rel = $prefix === '' ? $item : $prefix . '/' . $item;
+        if (is_dir($path)) {
+            $found = findFirstImage($path, $rel);
+            if ($found !== null) {
+                return $found;
+            }
+        } else {
+            $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION));
+            if (in_array($ext, ['jpg', 'jpeg', 'png', 'gif'])) {
+                return $rel;
+            }
+        }
+    }
+    return null;
+}
+
+/**
+ * Compte les images d'un dossier récursivement (pour l'aperçu des dossiers).
+ */
+function countImages(string $dir): int
+{
+    $items = @scandir($dir);
+    if ($items === false) {
+        return 0;
+    }
+    $count = 0;
+    foreach ($items as $item) {
+        if ($item === '.' || $item === '..') {
+            continue;
+        }
+        $path = $dir . '/' . $item;
+        if (is_dir($path)) {
+            $count += countImages($path);
+        } else {
+            $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION));
+            if (in_array($ext, ['jpg', 'jpeg', 'png', 'gif'])) {
+                $count++;
+            }
+        }
+    }
+    return $count;
 }
 
 ?>
 <!DOCTYPE html>
-<html lang="fr">
+<html lang="fr" data-theme="dark">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Galerie PHP</title>
+    <title>Filethumb</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='48' fill='%23375a7f'/%3E%3Ctext x='50' y='68' font-size='56' font-family='sans-serif' font-weight='bold' fill='%23fff' text-anchor='middle'%3EF%3C/text%3E%3C/svg%3E">
     <!-- JS Libraries for Masonry Layout -->
     <script src="https://unpkg.com/masonry-layout@4/dist/masonry.pkgd.min.js"></script>
     <script src="https://unpkg.com/imagesloaded@5/imagesloaded.pkgd.min.js"></script>
@@ -149,41 +187,114 @@ function make_thumb(string $src, string $dest, int $desired_width): void
     <script src="https://cdn.jsdelivr.net/npm/@fancyapps/ui@5.0/dist/fancybox/fancybox.umd.js"></script>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fancyapps/ui@5.0/dist/fancybox/fancybox.css" />
     <style>
-        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; padding: 20px; background-color: #f0f2f5; color: #333; }
-        .nav { margin-bottom: 20px; padding: 10px; background: white; border-radius: 5px; box-shadow: 0 2px 5px rgba(0,0,0,0.1); }
-        .nav a { text-decoration: none; color: #007bff; font-weight: bold; }
-        .nav a:hover { text-decoration: underline; }
+        @font-face {
+            font-family: 'FredokaOne';
+            src: url('asset/font/FredokaOne-Regular.ttf') format('truetype');
+            font-weight: normal;
+            font-style: normal;
+        }
+        @font-face {
+            font-family: 'Roboto';
+            src: url('asset/font/Roboto-Regular-webfont.ttf') format('truetype');
+            font-weight: normal;
+            font-style: normal;
+        }
+        :root {
+            --app-font-header: 'FredokaOne';
+            --app-font-body: 'Roboto';
+            --bs-primary: #375a7f;
+            --bs-secondary: #444444;
+            --bs-body-bg: #222222;
+            --bs-card-bg: #303030;
+            --bs-body-color: #ffffff;
+            --bs-border-color: #444444;
+            --thumb-size: 220px;
+        }
+        [data-theme="light"] {
+            --bs-primary: #375a7f;
+            --bs-secondary: #444444;
+            --bs-body-bg: #f8f9fa;
+            --bs-card-bg: #ffffff;
+            --bs-body-color: #212529;
+            --bs-border-color: #dee2e6;
+        }
+        * { box-sizing: border-box; }
+        body { font-family: var(--app-font-body), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; padding: 20px; background-color: var(--bs-body-bg); color: var(--bs-body-color); margin: 0; transition: background-color 0.2s, color 0.2s; }
+        h1, h2, h3, h4, h5, h6 { font-family: var(--app-font-header), sans-serif; color: var(--bs-body-color); }
+        .nav { margin-bottom: 15px; padding: 10px 15px; background: var(--bs-card-bg); border: 1px solid var(--bs-border-color); border-radius: 5px; box-shadow: 0 2px 5px rgba(0,0,0,0.3); display: flex; align-items: center; justify-content: space-between; gap: 15px; flex-wrap: wrap; }
+        .nav a { text-decoration: none; color: var(--bs-primary); font-weight: bold; }
+        .nav a:hover { text-decoration: underline; color: var(--bs-body-color); }
+        .breadcrumb { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+        .breadcrumb .sep { opacity: 0.5; }
+        .breadcrumb .current { font-weight: bold; }
+        .toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+        .toolbar input[type="search"], .toolbar select { background: var(--bs-body-bg); color: var(--bs-body-color); border: 1px solid var(--bs-border-color); border-radius: 5px; padding: 5px 8px; font-family: inherit; font-size: 0.9em; }
+        .toolbar input[type="search"] { width: 180px; }
+        .toolbar button, .toolbar .size-btn { background: transparent; color: var(--bs-body-color); border: 1px solid var(--bs-border-color); border-radius: 5px; padding: 5px 10px; cursor: pointer; font-family: inherit; font-size: 0.85em; }
+        .toolbar button:hover, .toolbar .size-btn:hover, .toolbar .size-btn.active { background: var(--bs-primary); border-color: var(--bs-primary); color: #fff; }
+        .summary { margin: 0 0 12px 2px; font-size: 0.85em; opacity: 0.75; }
 
         /* Masonry grid styles */
-        .grid { margin: 0 auto; } /* Centered by masonry fitWidth */
-        .grid-item { width: 220px; margin-bottom: 15px; }
+        .grid { margin: 0 auto; visibility: hidden; }
+        .grid.ready { visibility: visible; }
+        .grid-item { width: var(--thumb-size); margin-bottom: 15px; }
 
         .card { 
-            background: white; 
+            background: var(--bs-card-bg); 
+            border: 1px solid var(--bs-border-color);
             border-radius: 8px; 
-            box-shadow: 0 2px 8px rgba(0,0,0,0.09); 
+            box-shadow: 0 2px 8px rgba(0,0,0,0.3); 
             text-align: center; 
             word-wrap: break-word;
-            overflow: hidden; /* Ensures content respects border-radius */
+            overflow: hidden;
             transition: transform 0.2s ease-out, box-shadow 0.2s ease-out;
+            height: 100%;
         }
-        .card:hover { transform: translateY(-5px); box-shadow: 0 5px 15px rgba(0,0,0,0.12); }
+        [data-theme="light"] .card { box-shadow: 0 2px 8px rgba(0,0,0,0.09); }
+        [data-theme="light"] .card:hover { box-shadow: 0 5px 15px rgba(0,0,0,0.12); }
+        .card:hover { transform: translateY(-5px); box-shadow: 0 5px 15px rgba(0,0,0,0.4); }
         .card a { display: block; padding: 15px; text-decoration: none; color: inherit; }
-        .card img { max-width: 100%; height: auto; border-radius: 4px; margin-bottom: 10px; }
-        .folder-icon { font-size: 50px; display: block; margin-bottom: 10px; color: #5dade2; }
+        .card img { max-width: 100%; height: auto; border-radius: 4px; margin-bottom: 10px; display: block; }
+        .card .thumb-wrap { position: relative; background: var(--bs-body-bg); border-radius: 4px; overflow: hidden; margin-bottom: 10px; min-height: 60px; }
+        .card .thumb-wrap img { margin-bottom: 0; width: 100%; height: auto; }
+        .folder-cover { width: 100%; display: block; }
+        .folder-card .card { display: flex; }
+        .folder-card .card a { width: 100%; }
+        .folder-card .folder-icon { font-size: 50px; display: block; margin-bottom: 10px; color: var(--bs-primary); }
+        .folder-card .count { display: inline-block; margin-top: 4px; font-size: 0.78em; opacity: 0.7; }
 
         /* Loading Overlay Styles */
-        #loading-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(255,255,255,0.95); z-index: 10000; display: flex; flex-direction: column; justify-content: center; align-items: center; transition: opacity 0.5s; }
-        .spinner { width: 50px; height: 50px; border: 5px solid #f3f3f3; border-top: 5px solid #3498db; border-radius: 50%; animation: spin 1s linear infinite; margin-bottom: 20px; }
+        #loading-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(34,34,34,0.95); z-index: 10000; display: flex; flex-direction: column; justify-content: center; align-items: center; transition: opacity 0.5s; }
+        [data-theme="light"] #loading-overlay { background: rgba(248,249,250,0.95); }
+        .spinner { width: 50px; height: 50px; border: 5px solid var(--bs-card-bg); border-top: 5px solid var(--bs-primary); border-radius: 50%; animation: spin 1s linear infinite; margin-bottom: 20px; }
         @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
-        #loading-text { font-size: 1.2em; color: #555; }
+        #loading-text { font-size: 1.2em; color: var(--bs-body-color); }
+        #loading-percent { font-size: 1.1em; margin-top: 8px; opacity: 0.8; color: var(--bs-body-color); }
+
+        @media (max-width: 768px) {
+            .grid-item { width: calc(50% - 8px); }
+            .toolbar input[type="search"] { width: 130px; }
+        }
     </style>
 </head>
 <body>
 
+<script>
+    // Applique le thème mémorisé avant le rendu pour éviter un flash.
+    (function () {
+        var saved = localStorage.getItem('filethumb-theme') || 'dark';
+        document.documentElement.setAttribute('data-theme', saved);
+        var size = localStorage.getItem('filethumb-size');
+        if (size) {
+            document.documentElement.style.setProperty('--thumb-size', size + 'px');
+        }
+    })();
+</script>
+
 <div id="loading-overlay">
     <div class="spinner"></div>
     <div id="loading-text">Analyse des fichiers...</div>
+    <div id="loading-percent"></div>
 </div>
 
 <?php
@@ -193,12 +304,6 @@ if (function_exists('apache_setenv')) { @apache_setenv('no-gzip', 1); }
 @ini_set('implicit_flush', 1);
 while (ob_get_level() > 0) { ob_end_flush(); }
 flush();
-
-// Lance le processus de création des miniatures.
-createThumbnails($sourceDirectory, $thumbDirectory, $thumbWidth);
-
-// Masque l'overlay une fois le traitement PHP terminé
-echo '<script>document.getElementById("loading-overlay").style.opacity = "0"; setTimeout(function(){ document.getElementById("loading-overlay").style.display = "none"; }, 500);</script>';
 
 // Récupération du dossier courant via l'URL (paramètre 'dir')
 $requestDir = isset($_GET['dir']) ? $_GET['dir'] : '';
@@ -212,8 +317,13 @@ $currentSourceDir = $sourceDirectory . ($requestDir ? '/' . $requestDir : '');
 $currentThumbDir = $thumbDirectory . ($requestDir ? '/' . $requestDir : '');
 
 if (!is_dir($currentSourceDir)) {
+    http_response_code(404);
     die("Répertoire introuvable.");
 }
+
+// Miniatures du dossier courant uniquement : la page reste rapide même si
+// galery/ contient des milliers d'images dans les sous-dossiers.
+createThumbnailsForDir($currentSourceDir, $currentThumbDir, $thumbWidth);
 
 // Scan du dossier courant pour l'affichage
 $items = scandir($currentSourceDir);
@@ -224,50 +334,110 @@ foreach ($items as $item) {
     if ($item === '.' || $item === '..') continue;
     
     $path = $currentSourceDir . '/' . $item;
+    $rel = $requestDir ? $requestDir . '/' . $item : $item;
+    $mtime = @filemtime($path) ?: 0;
     
     if (is_dir($path)) {
-        $folders[] = $item;
+        $first = findFirstImage($path, $rel);
+        $coverThumb = null;
+        if ($first !== null) {
+            $coverSource = $sourceDirectory . '/' . $first;
+            $coverThumbPath = $thumbDirectory . '/' . $first;
+            $coverThumbDir = dirname($coverThumbPath);
+            if (!is_dir($coverThumbDir)) {
+                @mkdir($coverThumbDir, 0755, true);
+            }
+            make_thumb($coverSource, $coverThumbPath, $thumbWidth);
+            if (file_exists($coverThumbPath)) {
+                $coverThumb = $coverThumbPath;
+            }
+        }
+        $folders[] = [
+            'name' => $item,
+            'rel' => $rel,
+            'cover' => $coverThumb,
+            'count' => countImages($path),
+            'mtime' => $mtime,
+        ];
     } else {
         $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION));
         if (in_array($ext, ['jpg', 'jpeg', 'png', 'gif'])) {
-            $images[] = $item;
+            $images[] = [
+                'name' => $item,
+                'src' => $currentSourceDir . '/' . $item,
+                'thumb' => $currentThumbDir . '/' . $item,
+                'mtime' => $mtime,
+            ];
         }
     }
 }
 ?>
 
 <div class="nav">
-    <a href="?">🏠 Accueil</a>
-    <?php
-    if ($requestDir) {
-        $parts = explode('/', $requestDir);
-        $path = '';
-        foreach ($parts as $part) {
-            $path .= ($path ? '/' : '') . $part;
-            echo ' / <a href="?dir=' . urlencode($path) . '">' . htmlspecialchars($part) . '</a>';
+    <div class="breadcrumb">
+        <a href="?">🏠 Accueil</a>
+        <?php
+        if ($requestDir) {
+            $parts = explode('/', $requestDir);
+            $path = '';
+            $last = count($parts) - 1;
+            foreach ($parts as $i => $part) {
+                $path .= ($path ? '/' : '') . $part;
+                echo '<span class="sep">/</span>';
+                if ($i === $last) {
+                    echo '<span class="current">' . htmlspecialchars($part) . '</span>';
+                } else {
+                    echo '<a href="?dir=' . urlencode($path) . '">' . htmlspecialchars($part) . '</a>';
+                }
+            }
         }
-    }
-    ?>
+        ?>
+    </div>
+    <div class="toolbar">
+        <input type="search" id="filter" placeholder="Filtrer…" aria-label="Filtrer les éléments">
+        <select id="sort" aria-label="Trier">
+            <option value="name-asc">Nom A → Z</option>
+            <option value="name-desc">Nom Z → A</option>
+            <option value="recent">Plus récent</option>
+        </select>
+        <button type="button" class="size-btn" data-size="160" title="Petites vignettes">S</button>
+        <button type="button" class="size-btn" data-size="220" title="Vignettes moyennes">M</button>
+        <button type="button" class="size-btn" data-size="320" title="Grandes vignettes">L</button>
+        <button type="button" id="theme-toggle" title="Changer de thème">🌙</button>
+    </div>
 </div>
+
+<p class="summary" id="summary">
+    <?php echo count($folders); ?> dossier(s) · <?php echo count($images); ?> image(s)
+</p>
 
 <div class="grid" id="gallery-grid">
     <?php foreach ($folders as $folder): ?>
-        <div class="grid-item">
+        <div class="grid-item folder-card" data-kind="folder" data-name="<?php echo htmlspecialchars(strtolower($folder['name'])); ?>" data-mtime="<?php echo (int)$folder['mtime']; ?>">
             <div class="card">
-                <a href="?dir=<?php echo urlencode(($requestDir ? $requestDir . '/' : '') . $folder); ?>">
-                    <span class="folder-icon">📁</span>
-                    <span><?php echo htmlspecialchars($folder); ?></span>
+                <a href="?dir=<?php echo urlencode($folder['rel']); ?>">
+                    <div class="thumb-wrap">
+                        <?php if ($folder['cover'] !== null): ?>
+                            <img src="<?php echo htmlspecialchars($folder['cover']); ?>" alt="<?php echo htmlspecialchars($folder['name']); ?>" class="folder-cover" decoding="async">
+                        <?php else: ?>
+                            <span class="folder-icon">📁</span>
+                        <?php endif; ?>
+                    </div>
+                    <strong><?php echo htmlspecialchars($folder['name']); ?></strong>
+                    <span class="count"><?php echo (int)$folder['count']; ?> image(s)</span>
                 </a>
             </div>
         </div>
     <?php endforeach; ?>
 
     <?php foreach ($images as $image): ?>
-        <div class="grid-item">
+        <div class="grid-item image-card" data-kind="image" data-name="<?php echo htmlspecialchars(strtolower($image['name'])); ?>" data-mtime="<?php echo (int)$image['mtime']; ?>">
             <div class="card">
-                <a href="<?php echo $currentSourceDir . '/' . $image; ?>" data-fancybox="gallery" data-caption="<?php echo htmlspecialchars($image); ?>">
-                    <img src="<?php echo $currentThumbDir . '/' . $image; ?>" alt="<?php echo htmlspecialchars($image); ?>">
-                    <small><?php echo htmlspecialchars($image); ?></small>
+                <a href="<?php echo htmlspecialchars($image['src']); ?>" data-fancybox="gallery" data-caption="<?php echo htmlspecialchars($image['name']); ?>">
+                    <div class="thumb-wrap">
+                        <img src="<?php echo htmlspecialchars($image['thumb']); ?>" alt="<?php echo htmlspecialchars($image['name']); ?>" decoding="async">
+                    </div>
+                    <small><?php echo htmlspecialchars($image['name']); ?></small>
                 </a>
             </div>
         </div>
@@ -275,21 +445,146 @@ foreach ($items as $item) {
 </div>
 
 <script>
-    // Initialize Masonry
-    var grid = document.querySelector('#gallery-grid');
-    
-    imagesLoaded(grid, function() {
-      // init Masonry after all images have loaded
-      var msnry = new Masonry(grid, {
-        itemSelector: '.grid-item',
-        columnWidth: 220,
-        gutter: 15,
-        fitWidth: true
-      });
-    });
+    (function () {
+        var grid = document.querySelector('#gallery-grid');
+        var msnry = null;
+        var items = Array.prototype.slice.call(grid.querySelectorAll('.grid-item'));
+        var filter = document.getElementById('filter');
+        var sort = document.getElementById('sort');
+        var summary = document.getElementById('summary');
 
-    // Initialize Fancybox
-    Fancybox.bind("[data-fancybox]", {});
+        function sortAndFilter() {
+            var q = filter.value.trim().toLowerCase();
+            var mode = sort.value;
+            var visible = 0;
+
+            items.sort(function (a, b) {
+                // Dossiers d'abord, puis tri choisi.
+                if (a.dataset.kind !== b.dataset.kind) {
+                    return a.dataset.kind === 'folder' ? -1 : 1;
+                }
+                if (mode === 'recent') {
+                    return parseInt(b.dataset.mtime, 10) - parseInt(a.dataset.mtime, 10);
+                }
+                var cmp = a.dataset.name.localeCompare(b.dataset.name, 'fr', { numeric: true });
+                return mode === 'name-desc' ? -cmp : cmp;
+            });
+
+            items.forEach(function (item) {
+                grid.appendChild(item);
+                var match = q === '' || item.dataset.name.indexOf(q) !== -1;
+                item.style.display = match ? '' : 'none';
+                if (match) visible++;
+            });
+
+            var folders = grid.querySelectorAll('.grid-item[data-kind="folder"]:not([style*="display: none"])').length;
+            var images = visible - folders;
+            summary.textContent = folders + ' dossier(s) · ' + images + ' image(s)' + (q ? ' (filtré)' : '');
+        }
+
+        // Chargement des vignettes avec pourcentage, grille masquée tant que
+        // Masonry n'est pas posé : pas d'affichage en une colonne intermédiaire.
+        var overlay = document.getElementById('loading-overlay');
+        var loadingText = document.getElementById('loading-text');
+        var loadingPercent = document.getElementById('loading-percent');
+        var gridImages = Array.prototype.slice.call(grid.querySelectorAll('img'));
+        var total = gridImages.length;
+        var done = 0;
+        var finished = false;
+
+        function updateProgress() {
+            var pct = total > 0 ? Math.round(done / total * 100) : 100;
+            loadingText.textContent = 'Chargement des vignettes…';
+            loadingPercent.textContent = total > 0 ? pct + ' %' : '';
+        }
+
+        function finishLoading() {
+            if (finished) return;
+            finished = true;
+            sortAndFilter();
+            msnry = new Masonry(grid, {
+                itemSelector: '.grid-item',
+                columnWidth: parseInt(getComputedStyle(document.documentElement).getPropertyValue('--thumb-size'), 10) || 220,
+                gutter: 15,
+                fitWidth: true
+            });
+            grid.classList.add('ready');
+            overlay.style.opacity = '0';
+            setTimeout(function () { overlay.style.display = 'none'; }, 500);
+        }
+
+        function imageDone() {
+            done++;
+            updateProgress();
+            if (done >= total) finishLoading();
+        }
+
+        if (total === 0) {
+            sortAndFilter();
+            finishLoading();
+        } else {
+            updateProgress();
+            gridImages.forEach(function (img) {
+                if (img.complete) {
+                    imageDone();
+                } else {
+                    img.addEventListener('load', imageDone, { once: true });
+                    img.addEventListener('error', imageDone, { once: true });
+                }
+            });
+        }
+
+        // Fancybox
+        Fancybox.bind("[data-fancybox]", {});
+
+        // Thème clair/sombre
+        var toggle = document.getElementById('theme-toggle');
+        function syncThemeIcon() {
+            toggle.textContent = document.documentElement.getAttribute('data-theme') === 'light' ? '☀️' : '🌙';
+        }
+        syncThemeIcon();
+        toggle.addEventListener('click', function () {
+            var next = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+            document.documentElement.setAttribute('data-theme', next);
+            localStorage.setItem('filethumb-theme', next);
+            syncThemeIcon();
+        });
+
+        // Taille des vignettes
+        var sizeButtons = document.querySelectorAll('.size-btn');
+        function syncSizeButtons() {
+            var current = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--thumb-size'), 10) || 220;
+            sizeButtons.forEach(function (btn) {
+                btn.classList.toggle('active', parseInt(btn.dataset.size, 10) === current);
+            });
+        }
+        syncSizeButtons();
+        sizeButtons.forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                var size = parseInt(btn.dataset.size, 10);
+                document.documentElement.style.setProperty('--thumb-size', size + 'px');
+                localStorage.setItem('filethumb-size', size);
+                syncSizeButtons();
+                if (msnry) {
+                    msnry.options.columnWidth = size;
+                    msnry.reloadItems();
+                    msnry.layout();
+                }
+            });
+        });
+
+        // Filtre et tri
+        function apply() {
+            sortAndFilter();
+            if (msnry) {
+                msnry.reloadItems();
+                msnry.layout();
+            }
+        }
+
+        filter.addEventListener('input', apply);
+        sort.addEventListener('change', apply);
+    })();
 </script>
 
 </body>
