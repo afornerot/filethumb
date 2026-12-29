@@ -262,6 +262,7 @@ function countImages(string $dir): int
         .folder-card .card a { width: 100%; }
         .folder-card .folder-icon { font-size: 50px; display: block; margin-bottom: 10px; color: var(--bs-primary); }
         .folder-card .count { display: inline-block; margin-top: 4px; font-size: 0.78em; opacity: 0.7; }
+        body.hide-titles .card small { display: none; }
 
         /* Loading Overlay Styles */
         #loading-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(34,34,34,0.95); z-index: 10000; display: flex; flex-direction: column; justify-content: center; align-items: center; transition: opacity 0.5s; }
@@ -287,6 +288,9 @@ function countImages(string $dir): int
         var size = localStorage.getItem('filethumb-size');
         if (size) {
             document.documentElement.style.setProperty('--thumb-size', size + 'px');
+        }
+        if (localStorage.getItem('filethumb-titles') === '0') {
+            document.body.classList.add('hide-titles');
         }
     })();
 </script>
@@ -403,6 +407,7 @@ foreach ($items as $item) {
         <button type="button" class="size-btn" data-size="160" title="Petites vignettes">S</button>
         <button type="button" class="size-btn" data-size="220" title="Vignettes moyennes">M</button>
         <button type="button" class="size-btn" data-size="320" title="Grandes vignettes">L</button>
+        <button type="button" id="titles-toggle" title="Afficher/masquer les titres">🏷️</button>
         <button type="button" id="theme-toggle" title="Changer de thème">🌙</button>
     </div>
 </div>
@@ -536,6 +541,24 @@ foreach ($items as $item) {
 
         // Fancybox
         Fancybox.bind("[data-fancybox]", {});
+
+        // Affichage des titres
+        var titlesToggle = document.getElementById('titles-toggle');
+        function syncTitlesButton() {
+            var hidden = document.body.classList.contains('hide-titles');
+            titlesToggle.classList.toggle('active', !hidden);
+            titlesToggle.title = hidden ? 'Afficher les titres' : 'Masquer les titres';
+        }
+        syncTitlesButton();
+        titlesToggle.addEventListener('click', function () {
+            var hidden = document.body.classList.toggle('hide-titles');
+            localStorage.setItem('filethumb-titles', hidden ? '0' : '1');
+            syncTitlesButton();
+            if (msnry) {
+                msnry.reloadItems();
+                msnry.layout();
+            }
+        });
 
         // Thème clair/sombre
         var toggle = document.getElementById('theme-toggle');
