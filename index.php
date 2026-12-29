@@ -254,14 +254,16 @@ function countImages(string $dir): int
         [data-theme="light"] .card:hover { box-shadow: 0 5px 15px rgba(0,0,0,0.12); }
         .card:hover { transform: translateY(-5px); box-shadow: 0 5px 15px rgba(0,0,0,0.4); }
         .card a { display: block; padding: 15px; text-decoration: none; color: inherit; }
+        .card small { display: block; }
         .card img { max-width: 100%; height: auto; border-radius: 4px; margin-bottom: 10px; display: block; }
-        .card .thumb-wrap { position: relative; background: var(--bs-body-bg); border-radius: 4px; overflow: hidden; margin-bottom: 10px; min-height: 60px; }
+        .card .thumb-wrap { position: relative; background: var(--bs-body-bg); border-radius: 4px; overflow: hidden; margin-bottom: 0; min-height: 60px; }
         .card .thumb-wrap img { margin-bottom: 0; width: 100%; height: auto; }
         .folder-cover { width: 100%; display: block; }
         .folder-card .card { display: flex; }
         .folder-card .card a { width: 100%; }
         .folder-card .folder-icon { font-size: 50px; display: block; margin-bottom: 10px; color: var(--bs-primary); }
         .folder-card .count { display: inline-block; margin-top: 4px; font-size: 0.78em; opacity: 0.7; }
+        .card small { margin-top: 8px; padding: 0 2px; }
         body.hide-titles .card small { display: none; }
 
         /* Loading Overlay Styles */
@@ -273,7 +275,7 @@ function countImages(string $dir): int
         #loading-percent { font-size: 1.1em; margin-top: 8px; opacity: 0.8; color: var(--bs-body-color); }
 
         @media (max-width: 768px) {
-            .grid-item { width: calc(50% - 8px); }
+            .grid-item { width: var(--thumb-size); }
             .toolbar input[type="search"] { width: 130px; }
         }
     </style>
@@ -503,16 +505,43 @@ foreach ($items as $item) {
             loadingPercent.textContent = total > 0 ? pct + ' %' : '';
         }
 
+        function currentThumbSize() {
+            return parseInt(getComputedStyle(document.documentElement).getPropertyValue('--thumb-size'), 10) || 220;
+        }
+
+        // columnWidth : largeur réelle d'un élément (elle peut être réduite par
+        // la fenêtre) et non --thumb-size, sinon Masonry déborde sur mobile.
+        function layoutOptions() {
+            var size = currentThumbSize();
+            // Largeur disponible = celle du parent (body), pas celle de la grille :
+            // Masonry fixe lui-même la largeur de #gallery-grid quand fitWidth est
+            // actif, la relire figeait la grille sur son ancienne largeur.
+            var parent = grid.parentElement;
+            var available = (parent && parent.clientWidth) || (window.innerWidth - 40);
+            return {
+                itemSelector: '.grid-item',
+                columnWidth: Math.max(80, Math.min(size, available)),
+                gutter: 15,
+                fitWidth: true
+            };
+        }
+
+        // rebuild : Masonry mémorise la largeur de colonne et la largeur de la
+        // grille à la construction ; pour changer de taille de vignette ou de
+        // viewport, le plus sûr est de le détruire et de le recréer.
+        function rebuildMasonry() {
+            if (msnry) {
+                msnry.destroy();
+                msnry = null;
+            }
+            msnry = new Masonry(grid, layoutOptions());
+        }
+
         function finishLoading() {
             if (finished) return;
             finished = true;
             sortAndFilter();
-            msnry = new Masonry(grid, {
-                itemSelector: '.grid-item',
-                columnWidth: parseInt(getComputedStyle(document.documentElement).getPropertyValue('--thumb-size'), 10) || 220,
-                gutter: 15,
-                fitWidth: true
-            });
+            msnry = new Masonry(grid, layoutOptions());
             grid.classList.add('ready');
             overlay.style.opacity = '0';
             setTimeout(function () { overlay.style.display = 'none'; }, 500);
@@ -589,9 +618,7 @@ foreach ($items as $item) {
                 localStorage.setItem('filethumb-size', size);
                 syncSizeButtons();
                 if (msnry) {
-                    msnry.options.columnWidth = size;
-                    msnry.reloadItems();
-                    msnry.layout();
+                    rebuildMasonry();
                 }
             });
         });
@@ -607,6 +634,17 @@ foreach ($items as $item) {
 
         filter.addEventListener('input', apply);
         sort.addEventListener('change', apply);
+
+        // Redimensionnement / rotation : Masonry ne recalcule pas seul, la grille
+        // finissait coincée à l'ancienne largeur. On relit le nombre de colonnes.
+        var resizeTimer = null;
+        window.addEventListener('resize', function () {
+            if (!msnry) return;
+            clearTimeout(resizeTimer);
+            resizeTimer = setTimeout(function () {
+                rebuildMasonry();
+            }, 120);
+        });
     })();
 </script>
 
